@@ -18,4 +18,4 @@ Both are built with `-ffast-math`, as speed matters, so the decoders may differ 
 
 ## Format
 
-A change of what the encoder writes or how the decoder reads it changes the format: re-encode `rick.photo` with a capacity of 65536 bytes from the original picture, not from a decoded one, and update the PSNR in the README. The original is `rick.dwt` of [DWT](https://github.com/xdsopl/dwt), decoded losslessly with its `decode`.
+A change of what the encoder writes or how the decoder reads it changes the format: re-encode `rick.photo` with a capacity of 65536 bytes from the original picture, not from a decoded one, and update the PSNR in the README. The original is `rick.dwt` of [DWT](https://github.com/xdsopl/dwt), decoded losslessly with its `decode`. Re-encode `pizza.photo` the same way with a capacity of 262144 bytes, from the original JPEG photo, which is not in the repository: ask the maintainer for it.

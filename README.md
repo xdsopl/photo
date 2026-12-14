@@ -36,6 +36,8 @@ Encode the ```rick.pnm``` picture file with a capacity of ```5380``` bytes into 
 
 Without a capacity, the encoder writes all bit planes, which is close to but not the same as the original picture.
 
+The other example, [pizza.photo](pizza.photo), is a 1600x1197 photo of a homemade pizza, encoded with a capacity of 262144 bytes, with all the reds and fine texture that are hard to keep at few bytes.
+
 Image width and height must be between ```8``` and ```16384``` pixels, with at most ```33554432``` (2^25) pixels in total, for example ```8192``` x ```4096```.
 The capacity must at least hold the header and the root image, the smallest scale of the image, which the decoder needs complete.
 

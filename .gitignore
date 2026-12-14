@@ -1,0 +1,11 @@
+encode
+decode
+*.photo
+*.jpg
+*.jxl
+*.pgm
+*.png
+*.pnm
+*.ppm
+*.webp
+.*.swp

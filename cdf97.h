@@ -324,7 +324,9 @@ void inverse_transform(int *out, int *in, float *work, int N0, int W, int H, int
 		weigh97(in, a, &w, K, SW, 1, 1);
 	else
 		weigh97(in, a, &w, K, SW, 3, 1);
-	inverse97(a, b, N0, W, H, SW, CH);
+	// only the root image has no levels to undo
+	if (K < w.T)
+		inverse97(a, b, N0, W, H, SW, CH);
 	// the lowpass of each level has a gain of two, which a picture of only the coarser levels has to lose
 	float gain = 1.f / (float)(1 << K);
 	for (int i = 0; i < n; ++i)

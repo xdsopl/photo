@@ -192,7 +192,7 @@ struct image *photo_decode(const unsigned char *data, int size, int pixels_max)
 		close_bytes_reader(bytes);
 		return 0;
 	}
-	int min_len = 8;
+	int min_len = 2;
 	int full_width = width, full_height = height;
 	struct bits_reader *bits = bits_reader(bytes);
 	struct vli_reader *vli = vli_reader(bits);

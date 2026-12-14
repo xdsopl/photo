@@ -180,7 +180,7 @@ int photo_encode(unsigned char **output, struct image *image, int capacity)
 	int height = image->height;
 	if (!valid_size(width, height))
 		return -1;
-	int min_len = 8;
+	int min_len = 2;
 	int total = width * height;
 	int lengths[16], pixels[16], widths[16], heights[16];
 	int levels = compute_lengths(lengths, pixels, widths, heights, width, height, min_len);

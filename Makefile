@@ -25,6 +25,8 @@ check: encode decode photo.wasm
 	node check.mjs check.ppm check.cut check.pnm 4096 -1
 	./decode check.cut check.pnm 4800
 	node check.mjs check.ppm check.cut check.pnm 4096 4800
+	./decode check.cut check.pnm 1
+	node check.mjs check.ppm check.cut check.pnm 4096 1
 	head -c 300 check.photo > check.cut
 	./decode check.cut check.pnm
 	node check.mjs check.ppm check.cut check.pnm 300 -1

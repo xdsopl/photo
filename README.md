@@ -40,6 +40,7 @@ The other example, [pizza.photo](pizza.photo), is a 1600x1197 photo of a homemad
 
 Image width and height must be between ```8``` and ```16384``` pixels, with at most ```33554432``` (2^25) pixels in total, for example ```8192``` x ```4096```.
 The capacity must at least hold the header and the root image, the smallest scale of the image, which the decoder needs complete.
+The wavelet goes down to a root image of only one or two pixels in each dimension, so that is about 16 bytes for a color photo of any size.
 
 ### WebAssembly
 
@@ -74,9 +75,9 @@ PSNR of the 640x488 picture of [rick.photo](rick.photo) at the same number of by
 | Bytes | DWT (CDF 5/3) | PHOTO (CDF 9/7) |
 |------:|--------------:|----------------:|
 |  2048 |      27.89 dB |        28.33 dB |
-|  5380 |      31.20 dB |        32.13 dB |
-| 16384 |      35.97 dB |        37.10 dB |
-| 65536 |      42.72 dB |        43.96 dB |
+|  5380 |      31.20 dB |        32.12 dB |
+| 16384 |      35.97 dB |        37.07 dB |
+| 65536 |      42.72 dB |        43.81 dB |
 
 The bit-plane coder expects a coefficient to be worth half as much for each finer level, the same in all three subbands of a level.
 So each coefficient is weighted by its norm, what the inverse makes of a coefficient of one, times two for each finer level, before it is rounded, and unweighted after decoding:

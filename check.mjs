@@ -69,7 +69,8 @@ const mean = (img) => {
 			sum[c] += img.data[i + c];
 	return sum.map((v) => v / (img.width * img.height));
 };
-const want = mean(original), have = mean(image);
+// the very smallest pictures are the 9/7 lowpass of large parts of the original, not their plain average
+const want = mean(original), have = mean(image), tolerance = image.width * image.height < 64 ? 12 : 4;
 for (let c = 0; c < 3; ++c)
-	if (Math.abs(want[c] - have[c]) > 4)
+	if (Math.abs(want[c] - have[c]) > tolerance)
 		fail(`mean color of the ${image.width}x${image.height} picture is ${have.map((v) => v.toFixed(1))} instead of ${want.map((v) => v.toFixed(1))}`);

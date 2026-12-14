@@ -1,9 +1,7 @@
-# the parts of -ffast-math that keep the results the same as those of photo.wasm:
-# no reassociation, no reciprocals instead of division and no fused multiply-add
-CFLAGS = -std=c99 -W -Wall -O3 -fno-math-errno -fno-trapping-math -fno-signed-zeros -ffinite-math-only -ffp-contract=off
+CFLAGS = -std=c99 -W -Wall -O3 -ffast-math
 # CFLAGS += -g -fsanitize=address
 WASM_CC = clang
-WASM_CFLAGS = --target=wasm32 -std=c99 -W -Wall -O3 -ffreestanding -nostdlib -mbulk-memory
+WASM_CFLAGS = --target=wasm32 -std=c99 -W -Wall -O3 -ffreestanding -nostdlib -mbulk-memory -ffast-math
 WASM_LDFLAGS = -Wl,--no-entry -Wl,--max-memory=4294967296 -Wl,-z,stack-size=1048576
 
 .PHONY: all test check wasm clean

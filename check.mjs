@@ -1,5 +1,5 @@
 /*
-Check that the WebAssembly module matches the native encoder and decoder
+Check that the WebAssembly module matches the native encoder, and the native decoder to within one
 
 Copyright 2026 Ahmet Inan <xdsopl@gmail.com>
 
@@ -56,5 +56,7 @@ const expected = readPnm(decoded);
 const image = photo.decode(bytes, { maxPixels: +pixels });
 if (image.width != expected.width || image.height != expected.height || image.channels != expected.channels)
 	fail(`wasm decoder size differs from ${decoded}`);
-if (Buffer.compare(Buffer.from(image.data), Buffer.from(expected.data)))
-	fail(`wasm decoder output differs from ${decoded}`);
+// with -ffast-math, the floating point of the inverse wavelet may round a few pixels the other way
+for (let i = 0; i < image.data.length; ++i)
+	if (Math.abs(image.data[i] - expected.data[i]) > 1)
+		fail(`wasm decoder output differs from ${decoded} by more than one`);

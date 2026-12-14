@@ -62,8 +62,8 @@ Try the [live demo](https://xdsopl.github.io/photo/) in the browser, or serve th
 python3 -m http.server
 ```
 
-```make check``` also verifies with Node that ```photo.wasm``` produces the same results as the native encoder and decoder, byte for byte and pixel for pixel.
-That needs floating point without the parts of ```-ffast-math``` that change results: reassociation, reciprocals instead of division and fused multiply-add.
+```make check``` also verifies with Node that ```photo.wasm``` produces the same bytes as the native encoder, and pixels within one of the native decoder:
+both are built with ```-ffast-math```, which rounds a few pixels of the inverse wavelet the other way.
 
 ### Compared to DWT
 

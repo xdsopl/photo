@@ -193,6 +193,7 @@ struct image *photo_decode(const unsigned char *data, int size, int pixels_max)
 		return 0;
 	}
 	int min_len = 8;
+	int full_width = width, full_height = height;
 	struct bits_reader *bits = bits_reader(bytes);
 	struct vli_reader *vli = vli_reader(bits);
 	int lengths[16], pixels[16], widths[16], heights[16];
@@ -311,7 +312,7 @@ end:
 		return 0;
 	}
 	reconstruction(temp, buffers, missing, widths, heights, lengths, levels, channels);
-	int done = inverse_transform(image->buffer, temp, min_len, width, height, width * channels, channels);
+	int done = inverse_transform(image->buffer, temp, min_len, width, height, width * channels, channels, full_width, full_height);
 	for (int chan = 0; chan < channels; ++chan)
 		free(buffers[chan]);
 	free(temp);

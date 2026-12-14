@@ -141,41 +141,168 @@ static int round97(float v)
 	return v < 0.f ? -(int)(0.5f - v) : (int)(v + 0.5f);
 }
 
-// from and to the integers of the bit-plane coder, return zero if out of memory
+// norms of what the inverse makes of a coefficient of one, along a single dimension of L samples over T levels:
+// lo[k * L + i] for the lowpass index i and hi[k * L + i] for the highpass index i at level k, the finest at zero.
+// Only those within E of the ends of a band differ from its middle, so only those are computed one by one
+static int norms97(float *lo, float *hi, int L, int T)
+{
+	enum { E = 6 };
+	float *a = malloc(sizeof(float) * L), *b = malloc(sizeof(float) * L);
+	if (!a || !b) {
+		free(a);
+		free(b);
+		return 0;
+	}
+	int len[17];
+	len[0] = L;
+	for (int k = 0; k < T; ++k)
+		len[k + 1] = (len[k] + 1) / 2;
+	for (int k = 0; k < T; ++k) {
+		for (int band = 0; band < 2; ++band) {
+			int size = band ? len[k] / 2 : len[k + 1];
+			float *tab = (band ? hi : lo) + k * L;
+			for (int i = 0; i < size; ++i) {
+				int edge = i < E || i >= size - E, mid = i == size / 2;
+				if (!edge && !mid)
+					continue;
+				for (int j = 0; j < L; ++j)
+					a[j] = 0;
+				a[band ? len[k + 1] + i : i] = 1;
+				for (int j = k; j >= 0; --j) {
+					icdf97(b, a, len[j], 1, 1, 1);
+					for (int m = 0; m < len[j]; ++m)
+						a[m] = b[m];
+				}
+				float sum = 0;
+				for (int j = 0; j < L; ++j)
+					sum += a[j] * a[j];
+				tab[i] = __builtin_sqrtf(sum);
+			}
+			for (int i = E; i < size - E; ++i)
+				tab[i] = tab[size / 2];
+		}
+	}
+	free(a);
+	free(b);
+	return 1;
+}
+
+/*
+The bit-plane coder takes a coefficient of level l, counted from the coarsest, to be worth 2^-l of one as large
+at the coarsest level, the same for all three subbands of a level. The weight w of each coefficient corrects that
+to what it is really worth after the inverse: its norm, which is half as much for HH as for HL and LH and differs
+near the edges. Coefficients are multiplied by w before rounding and divided by w after decoding.
+The lowpass of the coarsest level, the root image, is coded as it is, with a weight of one.
+*/
+static float *weights97(int W, int H, int N0)
+{
+	int T = 1;
+	for (int w = W, h = H; (w + 1) / 2 >= N0 && (h + 1) / 2 >= N0; w = (w + 1) / 2, h = (h + 1) / 2)
+		++T;
+	float *xlo = malloc(sizeof(float) * T * W), *xhi = malloc(sizeof(float) * T * W);
+	float *ylo = malloc(sizeof(float) * T * H), *yhi = malloc(sizeof(float) * T * H);
+	float *weight = malloc(sizeof(float) * W * H);
+	if (!xlo || !xhi || !ylo || !yhi || !weight || !norms97(xlo, xhi, W, T) || !norms97(ylo, yhi, H, T)) {
+		free(xlo);
+		free(xhi);
+		free(ylo);
+		free(yhi);
+		free(weight);
+		return 0;
+	}
+	// for each index along a dimension the level at which it is highpass, T if never, and its index there
+	int *xk = malloc(sizeof(int) * (W + H)), *yk = xk + W;
+	if (!xk) {
+		free(xlo);
+		free(xhi);
+		free(ylo);
+		free(yhi);
+		free(weight);
+		return 0;
+	}
+	for (int d = 0; d < 2; ++d) {
+		int L = d ? H : W, *lev = d ? yk : xk;
+		for (int i = 0; i < L; ++i) {
+			int k = 0;
+			for (int len = L; k < T && i < (len + 1) / 2; len = (len + 1) / 2)
+				++k;
+			lev[i] = k;
+		}
+	}
+	// the half way index of each level along both dimensions
+	int xh[16], yh[16];
+	for (int k = 0, w = W, h = H; k < T; ++k, w = (w + 1) / 2, h = (h + 1) / 2) {
+		xh[k] = (w + 1) / 2;
+		yh[k] = (h + 1) / 2;
+	}
+	// so an interior HL coefficient of the finest level keeps a weight of one
+	float scale = 1.f / (xhi[W / 4] * ylo[H / 4] * (float)(1 << (T - 1)));
+	for (int y = 0; y < H; ++y) {
+		for (int x = 0; x < W; ++x) {
+			int k = xk[x] < yk[y] ? xk[x] : yk[y];
+			if (k == T) {
+				weight[W * y + x] = 1;
+				continue;
+			}
+			float nx = xk[x] == k ? xhi[k * W + x - xh[k]] : xlo[k * W + x];
+			float ny = yk[y] == k ? yhi[k * H + y - yh[k]] : ylo[k * H + y];
+			weight[W * y + x] = nx * ny * (float)(1 << (T - 1 - k)) * scale;
+		}
+	}
+	free(xk);
+	free(xlo);
+	free(xhi);
+	free(ylo);
+	free(yhi);
+	return weight;
+}
+
+// from and to the integers of the bit-plane coder, return zero if out of memory.
+// The inverse of only the coarser levels of a picture of FW by FH takes the weights of the whole
 int forward_transform(int *out, int *in, int N0, int W, int H, int SW, int CH)
 {
 	int n = SW * H;
 	float *f = malloc(sizeof(float) * n), *g = malloc(sizeof(float) * n);
-	if (!f || !g) {
+	float *weight = weights97(W, H, N0);
+	if (!f || !g || !weight) {
 		free(f);
 		free(g);
+		free(weight);
 		return 0;
 	}
 	for (int i = 0; i < n; ++i)
 		f[i] = in[i];
 	forward97(g, f, N0, W, H, SW, CH);
-	for (int i = 0; i < n; ++i)
-		out[i] = round97(g[i]);
+	for (int y = 0; y < H; ++y)
+		for (int x = 0; x < W; ++x)
+			for (int c = 0; c < CH; ++c)
+				out[SW * y + CH * x + c] = round97(g[SW * y + CH * x + c] * weight[W * y + x]);
 	free(f);
 	free(g);
+	free(weight);
 	return 1;
 }
 
-int inverse_transform(int *out, int *in, int N0, int W, int H, int SW, int CH)
+int inverse_transform(int *out, int *in, int N0, int W, int H, int SW, int CH, int FW, int FH)
 {
 	int n = SW * H;
 	float *f = malloc(sizeof(float) * n), *g = malloc(sizeof(float) * n);
-	if (!f || !g) {
+	float *weight = weights97(FW, FH, N0);
+	if (!f || !g || !weight) {
 		free(f);
 		free(g);
+		free(weight);
 		return 0;
 	}
-	for (int i = 0; i < n; ++i)
-		f[i] = in[i];
+	for (int y = 0; y < H; ++y)
+		for (int x = 0; x < W; ++x)
+			for (int c = 0; c < CH; ++c)
+				f[SW * y + CH * x + c] = in[SW * y + CH * x + c] / weight[FW * y + x];
 	inverse97(g, f, N0, W, H, SW, CH);
 	for (int i = 0; i < n; ++i)
 		out[i] = in[i] = round97(g[i]);
 	free(f);
 	free(g);
+	free(weight);
 	return 1;
 }

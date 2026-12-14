@@ -60,3 +60,16 @@ if (image.width != expected.width || image.height != expected.height || image.ch
 for (let i = 0; i < image.data.length; ++i)
 	if (Math.abs(image.data[i] - expected.data[i]) > 1)
 		fail(`wasm decoder output differs from ${decoded} by more than one`);
+
+// a picture of fewer bytes or pixels is a smaller or blurrier one, but its colors stay those of the original
+const mean = (img) => {
+	const sum = [0, 0, 0];
+	for (let i = 0; i < img.data.length; i += 4)
+		for (let c = 0; c < 3; ++c)
+			sum[c] += img.data[i + c];
+	return sum.map((v) => v / (img.width * img.height));
+};
+const want = mean(original), have = mean(image);
+for (let c = 0; c < 3; ++c)
+	if (Math.abs(want[c] - have[c]) > 4)
+		fail(`mean color of the ${image.width}x${image.height} picture is ${have.map((v) => v.toFixed(1))} instead of ${want.map((v) => v.toFixed(1))}`);

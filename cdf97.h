@@ -287,7 +287,7 @@ static inline void weigh97(int *q, float *f, const struct weights97 *w, int K, i
 /*
 From and to the integers of the bit-plane coder, with work for the floating point:
 2 * SW * H floats forward, and inverse97_work of them back, where the inverse of only the
-coarser levels of a picture of FW by FH takes the weights of the whole.
+coarser levels of a picture of FW by FH takes the weights of the whole and gives its lowpass.
 */
 void forward_transform(int *out, const int *in, float *work, int N0, int W, int H, int SW, int CH)
 {
@@ -325,6 +325,8 @@ void inverse_transform(int *out, int *in, float *work, int N0, int W, int H, int
 	else
 		weigh97(in, a, &w, K, SW, 3, 1);
 	inverse97(a, b, N0, W, H, SW, CH);
+	// the lowpass of each level has a gain of two, which a picture of only the coarser levels has to lose
+	float gain = 1.f / (float)(1 << K);
 	for (int i = 0; i < n; ++i)
-		out[i] = round97(a[i]);
+		out[i] = round97(a[i] * gain);
 }

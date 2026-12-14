@@ -190,18 +190,16 @@ int photo_encode(unsigned char **output, struct image *image, int capacity)
 		ycocg_from_rgb(image);
 	int *temp = malloc(sizeof(int) * channels * total);
 	int *buffer = malloc(sizeof(int) * channels * total);
-	if (!temp || !buffer) {
+	float *work = malloc(sizeof(float) * 2 * channels * total);
+	if (!temp || !buffer || !work) {
 		message("could not allocate memory\n");
 		free(temp);
 		free(buffer);
+		free(work);
 		return -1;
 	}
-	if (!forward_transform(temp, image->buffer, min_len, width, height, width * channels, channels)) {
-		message("could not allocate memory\n");
-		free(temp);
-		free(buffer);
-		return -1;
-	}
+	forward_transform(temp, image->buffer, work, min_len, width, height, width * channels, channels);
+	free(work);
 	linearization(buffer, temp, widths, heights, lengths, levels, channels);
 	free(temp);
 	int planes[channels];

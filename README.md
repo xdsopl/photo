@@ -74,11 +74,11 @@ PSNR of the 640x488 picture of [rick.photo](rick.photo) at the same number of by
 |  2048 |      27.89 dB |        28.33 dB |
 |  5380 |      31.20 dB |        32.13 dB |
 | 16384 |      35.97 dB |        37.10 dB |
-| 65536 |      42.72 dB |        43.95 dB |
+| 65536 |      42.72 dB |        43.96 dB |
 
-The 9/7 wavelet is scaled to the gains of the integer 5/3 wavelet, a gain of 1 in the lowpass and 2 in the highpass, as the bit-plane coder expects those: one bit plane less for each finer level.
-That holds from level to level, but not within one: a coefficient of the HH subband is worth only half as much after the inverse as one of HL or LH, and those near the edges differ too.
-So each coefficient is weighted by its norm, what the inverse makes of a coefficient of one, before it is rounded, and unweighted after decoding.
+The bit-plane coder expects a coefficient to be worth half as much for each finer level, the same in all three subbands of a level.
+So each coefficient is weighted by its norm, what the inverse makes of a coefficient of one, times two for each finer level, before it is rounded, and unweighted after decoding:
+a coefficient of the HH subband is worth only half as much after the inverse as one of HL or LH, and those near the edges differ too.
 
 ### References
 

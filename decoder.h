@@ -302,9 +302,11 @@ end:
 	total = pixels[levels];
 	struct image *image = new_image(width, height, channels);
 	int *temp = malloc(sizeof(int) * channels * total);
-	if (!image || !temp) {
+	float *work = malloc(sizeof(float) * inverse97_work(width, height, channels, full_width, full_height));
+	if (!image || !temp || !work) {
 		message("could not allocate memory\n");
 		free(temp);
+		free(work);
 		if (image)
 			delete_image(image);
 		for (int chan = 0; chan < channels; ++chan)
@@ -312,15 +314,11 @@ end:
 		return 0;
 	}
 	reconstruction(temp, buffers, missing, widths, heights, lengths, levels, channels);
-	int done = inverse_transform(image->buffer, temp, min_len, width, height, width * channels, channels, full_width, full_height);
+	inverse_transform(image->buffer, temp, work, min_len, width, height, width * channels, channels, full_width, full_height);
 	for (int chan = 0; chan < channels; ++chan)
 		free(buffers[chan]);
 	free(temp);
-	if (!done) {
-		message("could not allocate memory\n");
-		delete_image(image);
-		return 0;
-	}
+	free(work);
 	if (color)
 		rgb_from_ycocg(image);
 	return image;

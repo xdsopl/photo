@@ -1,7 +1,6 @@
 /*
-Cohen–Daubechies–Feauveau 9/7 wavelet in floating point, scaled to the gains
-of the integer 5/3 wavelet of the DWT project, whose bit-plane coder expects
-those gains: one bit plane less per level. Rounds once at the end.
+Cohen–Daubechies–Feauveau 9/7 wavelet in floating point, with the weights
+that make its coefficients fit the bit-plane coder. Rounds once at the end.
 
 Lifting coefficients from:
 Factoring wavelet transforms into lifting steps
@@ -12,13 +11,8 @@ Copyright 2021, 2026 Ahmet Inan <xdsopl@gmail.com>
 
 #pragma once
 
-#include "libc.h"
-
 static const float cdf97_A = -1.586134342f, cdf97_B = -0.05298011854f,
 	cdf97_C = 0.8829110762f, cdf97_D = 0.4435068522f, cdf97_E = 1.149604398f;
-// orthonormal 9/7 has gain sqrt(2) in both bands, integer 5/3 has 1 in low and 2 in high
-#define CDF97_LO (cdf97_E * 0.70710678f)
-#define CDF97_HI (1.41421356f / cdf97_E)
 
 /*
 One level along N samples of in to the lowpass half and then the highpass half of out,
@@ -29,7 +23,7 @@ The results are the same as from applying the steps one after another.
 */
 static inline void cdf97(float *out, const float *in, int N, int SO, int SI, int CH)
 {
-	const float A = cdf97_A, B = cdf97_B, C = cdf97_C, D = cdf97_D, LO = CDF97_LO, HI = CDF97_HI;
+	const float A = cdf97_A, B = cdf97_B, C = cdf97_C, D = cdf97_D, LO = cdf97_E, HI = 1 / cdf97_E;
 	int H = (N + 1) / 2, M = N / 2;
 	float *lo = out, *hi = out + H * SO;
 	for (int k = 0; k <= H; ++k) {
@@ -79,7 +73,7 @@ the second prediction to d1[k - 1], the first update to x[2 * (k - 1)] and the f
 */
 static inline void icdf97(float *out, const float *in, int N, int SO, int SI, int CH)
 {
-	const float A = cdf97_A, B = cdf97_B, C = cdf97_C, D = cdf97_D, LO = 1 / CDF97_LO, HI = 1 / CDF97_HI;
+	const float A = cdf97_A, B = cdf97_B, C = cdf97_C, D = cdf97_D, LO = 1 / cdf97_E, HI = cdf97_E;
 	int H = (N + 1) / 2, M = N / 2;
 	const float *lo = in, *hi = in + H * SI;
 	for (int k = 0; k <= H + 1; ++k) {
@@ -150,20 +144,27 @@ static inline int round97(float v)
 }
 
 /*
-Norms of what the inverse makes of a coefficient of one, along a single dimension of L samples over T levels:
-norm[k * L + i] for index i of level k, the finest at zero, the lowpass first and then the highpass.
-Only those within E of the ends of a band differ from its middle, so only those are computed one by one.
+The norms of what the inverse makes of a coefficient of one, along a single dimension, of each band of each level:
+those within E97 of the ends of a band differ from its middle, the others are all the same as the middle.
+So each band keeps the first E97, then the middle and then the last E97, or all of them if it is that short.
 The norm of a coefficient in two dimensions is the product of those along both.
 */
-static int norms97(float *norm, int L, int T)
+#define E97 6
+#define N97 (2 * E97 + 1)
+
+static inline float norm97(const float *tab, int size, int i)
 {
-	enum { E = 6 };
-	float *a = malloc(sizeof(float) * L), *b = malloc(sizeof(float) * L);
-	if (!a || !b) {
-		free(a);
-		free(b);
-		return 0;
-	}
+	if (size <= N97 || i < E97)
+		return tab[i];
+	if (i >= size - E97)
+		return tab[i - (size - N97)];
+	return tab[E97];
+}
+
+// tab[k][band] for L samples over T levels, the finest at zero, with 2 * L floats of scratch
+static void norms97(float (*tab)[2][N97], int L, int T, float *scratch)
+{
+	float *a = scratch, *b = scratch + L;
 	int len[17];
 	len[0] = L;
 	for (int k = 0; k < T; ++k)
@@ -171,11 +172,8 @@ static int norms97(float *norm, int L, int T)
 	for (int k = 0; k < T; ++k) {
 		for (int band = 0; band < 2; ++band) {
 			int first = band ? len[k + 1] : 0, size = band ? len[k] / 2 : len[k + 1];
-			float *tab = norm + k * L + first;
-			for (int i = 0; i < size; ++i) {
-				int edge = i < E || i >= size - E, mid = i == size / 2;
-				if (!edge && !mid)
-					continue;
+			for (int n = 0; n < N97 && n < size; ++n) {
+				int i = size <= N97 || n < E97 ? n : n == E97 ? size / 2 : size - N97 + n;
 				for (int j = 0; j < L; ++j)
 					a[j] = 0;
 				a[first + i] = 1;
@@ -187,37 +185,26 @@ static int norms97(float *norm, int L, int T)
 				float sum = 0;
 				for (int j = 0; j < L; ++j)
 					sum += a[j] * a[j];
-				tab[i] = __builtin_sqrtf(sum);
+				tab[k][band][n] = __builtin_sqrtf(sum);
 			}
-			for (int i = E; i < size - E; ++i)
-				tab[i] = tab[size / 2];
 		}
 	}
-	free(a);
-	free(b);
-	return 1;
 }
 
 /*
 The bit-plane coder takes a coefficient of level l, counted from the coarsest, to be worth 2^-l of one as large
-at the coarsest level, the same for all three subbands of a level. The weight of each coefficient corrects that
-to what it is really worth after the inverse: its norm, which is half as much for HH as for HL and LH and differs
-near the edges. Coefficients are multiplied by their weight before rounding and divided by it after decoding.
-The lowpass of the coarsest level, the root image, is coded as it is, with a weight of one.
-Weights of a picture of W by H in norms of T levels with a scale for each, return zero if out of memory.
+at the coarsest level, the same for all three subbands of a level, and codes the root image, the lowpass of the
+coarsest level, completely. The weight of each coefficient makes that true: its norm, what it is worth after the
+inverse, times 2^l, with the root image at l = -1. Coefficients are multiplied by their weight before rounding
+and divided by it after decoding. All weights are scaled so an interior HL coefficient of the finest level keeps one.
 */
 struct weights97 {
 	int T, W, H;
-	float *x, *y, scale[16];
+	float x[16][2][N97], y[16][2][N97], scale[17];
 };
 
-static void delete_weights97(struct weights97 *w)
-{
-	free(w->x);
-	free(w->y);
-}
-
-static int weights97(struct weights97 *w, int W, int H, int N0)
+// of a picture of W by H, with 2 * max(W, H) floats of scratch
+static void weights97(struct weights97 *w, int W, int H, int N0, float *scratch)
 {
 	int T = 1;
 	for (int a = W, b = H; (a + 1) / 2 >= N0 && (b + 1) / 2 >= N0; a = (a + 1) / 2, b = (b + 1) / 2)
@@ -225,120 +212,119 @@ static int weights97(struct weights97 *w, int W, int H, int N0)
 	w->T = T;
 	w->W = W;
 	w->H = H;
-	w->x = malloc(sizeof(float) * T * W);
-	w->y = malloc(sizeof(float) * T * H);
-	if (!w->x || !w->y || !norms97(w->x, W, T) || !norms97(w->y, H, T)) {
-		delete_weights97(w);
-		return 0;
-	}
-	// so an interior HL coefficient of the finest level keeps a weight of one
-	float unit = 1.f / (w->x[(W + 1) / 2 + W / 4] * w->y[H / 4] * (float)(1 << (T - 1)));
+	norms97(w->x, W, T, scratch);
+	norms97(w->y, H, T, scratch);
+	float unit = 1.f / (norm97(w->x[0][1], W / 2, W / 4) * norm97(w->y[0][0], (H + 1) / 2, H / 4) * (float)(1 << (T - 1)));
 	for (int k = 0; k < T; ++k)
 		w->scale[k] = (float)(1 << (T - 1 - k)) * unit;
-	return 1;
+	w->scale[T] = 0.5f * unit;
 }
 
 /*
-Between the floating point coefficients and the integers of the bit-plane coder, for the coarser levels from level K on,
-which cover the top left of the picture with row stride SW and CH channels: the root image as it is and the others
-by their weights, rectangle by rectangle. In each of the three subbands of a level, the weight is the product
-of a factor for the row and one for the column. Forward multiplies and rounds, backward converts and divides.
+Between the floating point coefficients and the integers of the bit-plane coder, size of them along a band
+with norms tab, the others of their row giving g: forward multiplies by the weight and rounds,
+back converts and divides by it. Only the ends of a band need a weight each, the middle shares one.
 */
-static void quantize97(int *q, const float *f, const struct weights97 *w, int SW, int CH)
+static inline void cell97(int *q, float *f, float g, int CH, int back)
 {
-	int lw[17], lh[17];
+	for (int c = 0; c < CH; ++c) {
+		if (back)
+			f[c] = q[c] * g;
+		else
+			q[c] = round97(f[c] * g);
+	}
+}
+
+static inline void band97(int *q, float *f, const float *tab, int size, float g, int CH, int back)
+{
+	int ends = size <= N97 ? size : E97;
+	for (int i = 0; i < ends; ++i)
+		cell97(q + CH * i, f + CH * i, back ? 1 / (g * tab[i]) : g * tab[i], CH, back);
+	if (ends == size)
+		return;
+	float m = back ? 1 / (g * tab[E97]) : g * tab[E97];
+	for (int i = E97; i < size - E97; ++i)
+		cell97(q + CH * i, f + CH * i, m, CH, back);
+	for (int i = size - E97; i < size; ++i) {
+		float n = tab[i - (size - N97)];
+		cell97(q + CH * i, f + CH * i, back ? 1 / (g * n) : g * n, CH, back);
+	}
+}
+
+/*
+The coefficients of the root image and of the coarser levels from level K on, which cover the top left
+of the picture with row stride SW and CH channels, rectangle by rectangle: in each subband of a level,
+the weight is the product of the norm along the row, that along the column and the scale of the level.
+*/
+static inline void weigh97(int *q, float *f, const struct weights97 *w, int K, int SW, int CH, int back)
+{
+	int lw[17], lh[17], T = w->T;
 	lw[0] = w->W;
 	lh[0] = w->H;
-	for (int k = 0; k < w->T; ++k) {
+	for (int k = 0; k < T; ++k) {
 		lw[k + 1] = (lw[k] + 1) / 2;
 		lh[k + 1] = (lh[k] + 1) / 2;
 	}
-	for (int y = 0; y < lh[w->T]; ++y)
-		for (int i = SW * y; i < SW * y + CH * lw[w->T]; ++i)
-			q[i] = round97(f[i]);
-	for (int k = 0; k < w->T; ++k) {
-		const float *fx = w->x + k * w->W, *fy = w->y + k * w->H;
+	for (int y = 0; y < lh[T]; ++y) {
+		float g = norm97(w->y[T - 1][0], lh[T], y) * w->scale[T];
+		band97(q + SW * y, f + SW * y, w->x[T - 1][0], lw[T], g, CH, back);
+	}
+	for (int k = K; k < T; ++k) {
+		int hw = lw[k + 1], hh = lh[k + 1];
 		for (int y = 0; y < lh[k]; ++y) {
+			int high = y >= hh;
+			float g = norm97(w->y[k][high], high ? lh[k] - hh : hh, high ? y - hh : y) * w->scale[k];
+			int *qr = q + SW * y;
+			float *fr = f + SW * y;
 			// the lowpass rows only have highpass columns at this level
-			int x0 = y < lh[k + 1] ? lw[k + 1] : 0;
-			float s = fy[y] * w->scale[k];
-			for (int x = x0; x < lw[k]; ++x) {
-				float g = s * fx[x];
-				for (int c = 0; c < CH; ++c)
-					q[SW * y + CH * x + c] = round97(f[SW * y + CH * x + c] * g);
-			}
+			if (high)
+				band97(qr, fr, w->x[k][0], hw, g, CH, back);
+			band97(qr + CH * hw, fr + CH * hw, w->x[k][1], lw[k] - hw, g, CH, back);
 		}
 	}
 }
 
-static void dequantize97(float *f, const int *q, const struct weights97 *w, int K, int SW, int CH)
-{
-	int lw[17], lh[17];
-	lw[0] = w->W;
-	lh[0] = w->H;
-	for (int k = 0; k < w->T; ++k) {
-		lw[k + 1] = (lw[k] + 1) / 2;
-		lh[k + 1] = (lh[k] + 1) / 2;
-	}
-	for (int y = 0; y < lh[w->T]; ++y)
-		for (int i = SW * y; i < SW * y + CH * lw[w->T]; ++i)
-			f[i] = q[i];
-	for (int k = K; k < w->T; ++k) {
-		const float *fx = w->x + k * w->W, *fy = w->y + k * w->H;
-		for (int y = 0; y < lh[k]; ++y) {
-			int x0 = y < lh[k + 1] ? lw[k + 1] : 0;
-			float s = 1 / (fy[y] * w->scale[k]);
-			for (int x = x0; x < lw[k]; ++x) {
-				float g = s / fx[x];
-				for (int c = 0; c < CH; ++c)
-					f[SW * y + CH * x + c] = q[SW * y + CH * x + c] * g;
-			}
-		}
-	}
-}
-
-// from and to the integers of the bit-plane coder, return zero if out of memory.
-// The inverse of only the coarser levels of a picture of FW by FH takes the weights of the whole
-int forward_transform(int *out, int *in, int N0, int W, int H, int SW, int CH)
+/*
+From and to the integers of the bit-plane coder, with work for the floating point:
+2 * SW * H floats forward, and inverse97_work of them back, where the inverse of only the
+coarser levels of a picture of FW by FH takes the weights of the whole.
+*/
+void forward_transform(int *out, const int *in, float *work, int N0, int W, int H, int SW, int CH)
 {
 	int n = SW * H;
-	float *a = malloc(sizeof(float) * n), *b = malloc(sizeof(float) * n);
+	float *a = work, *b = work + n;
 	struct weights97 w;
-	if (!a || !b || !weights97(&w, W, H, N0)) {
-		free(a);
-		free(b);
-		return 0;
-	}
+	weights97(&w, W, H, N0, b);
 	for (int i = 0; i < n; ++i)
 		a[i] = in[i];
 	forward97(a, b, N0, W, H, SW, CH);
-	quantize97(out, a, &w, SW, CH);
-	free(a);
-	free(b);
-	delete_weights97(&w);
-	return 1;
+	if (CH == 1)
+		weigh97(out, a, &w, 0, SW, 1, 0);
+	else
+		weigh97(out, a, &w, 0, SW, 3, 0);
 }
 
-int inverse_transform(int *out, int *in, int N0, int W, int H, int SW, int CH, int FW, int FH)
+int inverse97_work(int W, int H, int CH, int FW, int FH)
+{
+	int n = 2 * W * H * CH, m = 2 * (FW > FH ? FW : FH);
+	return n > m ? n : m;
+}
+
+void inverse_transform(int *out, int *in, float *work, int N0, int W, int H, int SW, int CH, int FW, int FH)
 {
 	int n = SW * H;
-	float *a = malloc(sizeof(float) * n), *b = malloc(sizeof(float) * n);
+	float *a = work, *b = work + n;
 	struct weights97 w;
-	if (!a || !b || !weights97(&w, FW, FH, N0)) {
-		free(a);
-		free(b);
-		return 0;
-	}
+	weights97(&w, FW, FH, N0, work);
 	// the level whose width is that of the coarser levels decoded here
 	int K = 0;
 	for (int x = FW; x > W; x = (x + 1) / 2)
 		++K;
-	dequantize97(a, in, &w, K, SW, CH);
+	if (CH == 1)
+		weigh97(in, a, &w, K, SW, 1, 1);
+	else
+		weigh97(in, a, &w, K, SW, 3, 1);
 	inverse97(a, b, N0, W, H, SW, CH);
 	for (int i = 0; i < n; ++i)
-		out[i] = in[i] = round97(a[i]);
-	free(a);
-	free(b);
-	delete_weights97(&w);
-	return 1;
+		out[i] = round97(a[i]);
 }
